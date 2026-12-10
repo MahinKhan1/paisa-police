@@ -1,0 +1,23 @@
+{
+  "background_color": "#f8fafc",
+  "description": "PaisaPolice: tomar taka, tomar niyom.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icon-512.png",
+      "type": "image/png"
+    }
+  ],
+  "name": "PaisaPolice",
+  "short_name": "PaisaPolice",
+  "start_url": "/",
+  "theme_color": "#047857"
+}
