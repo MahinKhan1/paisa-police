@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EXPENSE_CATS, FIXED_TEMPLATES, INCOME_CATS, Account, AppState, Fixed, Loan, LoanKind, Tx, TxType, emptyState, fmt, monthKey, monthLabel, uid } from "../lib/types";
 import { demoLogin, demoLogout, demoSession, demoSignup, loadDemoState, loadSupabaseState, saveDemoState, saveSupabaseState } from "../lib/store";
 import { demoEmail, hasSupabase, supabase } from "../lib/supabase";
+import { loanOutstanding, paidSoFar as paidFor, remainingFixed as remainingFor, reservedTotal, spendable as spendableOf, sumByType, totalBalance } from "../lib/calc";
 
 interface User { id: string; username: string; mode: "demo" | "supabase" }
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -105,10 +106,10 @@ export default function Home() {
     setUser(null); setState(null); setPassword("");
   }
 
-  const total = useMemo(() => (state?.accounts || []).reduce((s, a) => s + a.balance, 0), [state]);
+  const total = useMemo(() => totalBalance(state?.accounts || []), [state]);
   const monthTxs = useMemo(() => (state?.txs || []).filter((t) => t.date.startsWith(month)), [state, month]);
-  const inc = monthTxs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
-  const exp = monthTxs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+  const inc = sumByType(monthTxs, "income");
+  const exp = sumByType(monthTxs, "expense");
   const savings = inc - exp;
   const rate = inc > 0 ? Math.round((savings / inc) * 100) : 0;
   const dim = daysIn(month);
@@ -120,11 +121,11 @@ export default function Home() {
   const prevInc = prevTxs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
   const prevExp = prevTxs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
   const pct = (cur: number, prev: number) => prev === 0 ? (cur > 0 ? 100 : 0) : Math.round(((cur - prev) / prev) * 100);
-  const paidSoFar = (f: Fixed) => (state?.payments || []).filter((p) => p.fixedId === f.id && p.month === month).reduce((s, p) => s + p.amount, 0);
-  const remainingFixed = (f: Fixed) => Math.max(0, f.amount - paidSoFar(f));
+  const paidSoFar = (f: Fixed) => paidFor(state?.payments || [], f.id, month);
+  const remainingFixed = (f: Fixed) => remainingFor(state?.payments || [], f, month);
   const unpaid = useMemo(() => (state?.fixed || []).filter((f) => remainingFixed(f) > 0), [state, month]);
-  const reserved = (state?.fixed || []).reduce((s, f) => s + remainingFixed(f), 0);
-  const spendable = total - reserved;
+  const reserved = reservedTotal(state?.fixed || [], state?.payments || [], month);
+  const spendable = spendableOf(state?.accounts || [], state?.fixed || [], state?.payments || [], month);
   const cats = useMemo(() => { const m: Record<string, number> = {}; monthTxs.filter((t) => t.type === "expense").forEach((t) => { m[t.category] = (m[t.category] || 0) + t.amount; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); }, [monthTxs]);
   const topCat = cats[0];
   const spentDays = new Set(monthTxs.filter((t) => t.type === "expense").map((t) => t.date)).size;
@@ -133,8 +134,8 @@ export default function Home() {
   const budget = state?.budgets[month] || 0;
   const openLoans = useMemo(() => (state?.loans || []).filter((l) => l.repaid < l.amount), [state]);
   const paidLoans = useMemo(() => (state?.loans || []).filter((l) => l.repaid >= l.amount), [state]);
-  const lentOut = openLoans.filter((l) => l.kind === "lent").reduce((s, l) => s + (l.amount - l.repaid), 0);
-  const borrowedOut = openLoans.filter((l) => l.kind === "borrowed").reduce((s, l) => s + (l.amount - l.repaid), 0);
+  const lentOut = loanOutstanding(openLoans, "lent");
+  const borrowedOut = loanOutstanding(openLoans, "borrowed");
   const legacyLoans = useMemo(() => { const m: Record<string, { lent: number; borrowed: number }> = {}; (state?.txs || []).filter((t) => t.type === "loan" && !t.loanId).forEach((t) => { const p = t.person || "Unknown"; if (!m[p]) m[p] = { lent: 0, borrowed: 0 }; if (t.loanKind === "lent") m[p].lent += t.amount; if (t.loanKind === "borrowed") m[p].borrowed += t.amount; if (t.loanKind === "lent_returned") m[p].lent = Math.max(0, m[p].lent - t.amount); if (t.loanKind === "borrowed_repaid") m[p].borrowed = Math.max(0, m[p].borrowed - t.amount); if (t.loanKind === "returned") m[p].lent = Math.max(0, m[p].lent - t.amount); }); return Object.entries(m); }, [state]);
   const dueLabel = (due?: string) => { if (!due) return ""; const d = Math.round((new Date(due).getTime() - new Date(todayStr()).getTime()) / 86400000); return d < 0 ? "Due hoye geche (" + due + ")" : d === 0 ? "Ajke due (" + due + ")" : d <= 3 ? "Due " + d + " din e (" + due + ")" : "Due " + due; };
   const sixMonths = useMemo(() => { const out: { k: string; inc: number; exp: number }[] = []; for (let i = 5; i >= 0; i--) { const d = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 - i, 1); const k = monthKey(d); const txs = (state?.txs || []).filter((t) => t.date.startsWith(k)); out.push({ k, inc: txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0), exp: txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0) }); } return out; }, [state, month]);
